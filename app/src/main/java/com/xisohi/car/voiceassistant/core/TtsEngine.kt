@@ -104,11 +104,20 @@ class TtsEngine(private val context: Context) : TextToSpeech.OnInitListener {
     private var sampleCount = 0
 
     /**
-     * 提示音输出通道：false = 媒体流(流3) + 音量保底；true = 通知流(流5)。
-     * 2026-11-16 定论：导航播报期车机在通路层整体静音 STREAM_MUSIC（焦点成功、
-     * isMusicActive=true、流3=15/15 仍无声），因此改走通知流验证是否绕过闪避。
+     * 提示音输出通道（三选一）：
+     *  - STREAM_MUSIC(流3)：满格 15，但导航播报期会被车机整体静音（11-16 定论）
+     *  - STREAM_NOTIFICATION(流5)：能绕开媒体静音，但满格只有 12，实测比导航/音乐明显小
+     *  - STREAM_ALARM(流4)：满格 15，导航 duck 只压媒体流，是当前选定的通路
+     * 2026-11-26 改用告警流：解决"播报音量比导航和音乐小得多"。
      */
-    private val USE_NOTIFICATION_STREAM = true
+    private val PROMPT_STREAM = AudioManager.STREAM_ALARM
+
+    /** 与 PROMPT_STREAM 对应的 AudioAttributes 用法 */
+    private fun promptUsage(): Int = when (PROMPT_STREAM) {
+        AudioManager.STREAM_NOTIFICATION -> AudioAttributes.USAGE_NOTIFICATION
+        AudioManager.STREAM_ALARM -> AudioAttributes.USAGE_ALARM
+        else -> AudioAttributes.USAGE_MEDIA
+    }
 
     // ===== 播报期音量保底（2026-11-12）=====
     // 背景（用户实测）：导航 duck 媒体音量后留下 1/15，且只有"下一次导航完整播报"才会恢复 15。
@@ -154,10 +163,7 @@ class TtsEngine(private val context: Context) : TextToSpeech.OnInitListener {
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(
-                            if (USE_NOTIFICATION_STREAM) AudioAttributes.USAGE_NOTIFICATION
-                            else AudioAttributes.USAGE_MEDIA
-                        )
+                        .setUsage(promptUsage())
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
@@ -220,8 +226,7 @@ class TtsEngine(private val context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    private fun promptStream(): Int =
-        if (USE_NOTIFICATION_STREAM) AudioManager.STREAM_NOTIFICATION else AudioManager.STREAM_MUSIC
+    private fun promptStream(): Int = PROMPT_STREAM
 
     private fun promptFloor(stream: Int): Int {
         val max = audioManager.getStreamMaxVolume(stream)
@@ -346,14 +351,11 @@ class TtsEngine(private val context: Context) : TextToSpeech.OnInitListener {
                     currentTts.setPitch(1.1f)
                     // ★ 2026-11-12：默认回到【媒体流】USAGE_MEDIA，配合播报期音量保底。
                     //   导航用途（11-09 实验）已证实在导航播报时同样被压到 1，没有增益。
-                    //   把 USE_NOTIFICATION_STREAM 改 true 可切通知流做对照。
+                    //   2026-11-26 改走告警流（USAGE_ALARM），见 PROMPT_STREAM 注释。
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                         currentTts.setAudioAttributes(
                             AudioAttributes.Builder()
-                                .setUsage(
-                                    if (USE_NOTIFICATION_STREAM) AudioAttributes.USAGE_NOTIFICATION
-                                    else AudioAttributes.USAGE_MEDIA
-                                )
+                                .setUsage(promptUsage())
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                                 .build()
                         )
