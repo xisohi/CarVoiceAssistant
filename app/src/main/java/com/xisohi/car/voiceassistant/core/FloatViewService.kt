@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -77,6 +79,15 @@ class FloatViewService : Service() {
     private var initialTouchX = 0f
     private var initialTouchY = 0f
     private var isDragging = false
+
+    /**
+     * 置灰滤镜：把悬浮球彩色图标整体去饱和（灰度）。
+     * 用于"语音服务已停止、只剩悬浮球"的状态区分，避免球在但没在听时还显示彩色微笑脸。
+     */
+    private val grayFilter: ColorMatrixColorFilter by lazy {
+        ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+    }
+    private val GRAY_ALPHA = 0.5f
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate() {
@@ -195,19 +206,40 @@ class FloatViewService : Service() {
     }
 
     private fun updateBallState() {
-        val icon = floatView.findViewById<ImageView>(R.id.ivFloatIcon)
+        val icon = floatView.findViewById<ImageView>(R.id.ivFloatIcon) ?: return
+
+        // 语音服务没在跑（用户点了"停止"、或被系统杀掉）：悬浮球不退出，但置灰。
+        // 这样"球在 = 助手在听"不再成立时，一眼就能看出来；点一下灰球会走
+        // triggerWake() 的 else 分支，把服务重新拉起来。
+        if (!VoiceAssistantService.isRunning) {
+            icon.setImageResource(R.drawable.robot_idle)
+            // setImageResource 会换掉 Drawable，滤镜要每轮重新贴
+            icon.colorFilter = grayFilter
+            icon.alpha = GRAY_ALPHA
+            // 服务停了但字幕还挂着上一条识别结果的话，一起清掉，免得灰球配着"正在为您导航"这类文字
+            subtitleTextView?.let {
+                if (it.visibility != View.GONE) {
+                    it.text = ""
+                    it.visibility = View.GONE
+                }
+            }
+            return
+        }
+
+        icon.alpha = 1f
+        icon.colorFilter = null
         when (VoiceAssistantService.currentState) {
             VoiceAssistantService.State.IDLE -> {
-                icon?.setImageResource(R.drawable.robot_idle)  // 微笑：待机
+                icon.setImageResource(R.drawable.robot_idle)  // 微笑：待机
             }
             VoiceAssistantService.State.LISTENING -> {
-                icon?.setImageResource(R.drawable.robot_listen)  // 眨眼：聆听中
+                icon.setImageResource(R.drawable.robot_listen)  // 眨眼：聆听中
             }
             VoiceAssistantService.State.PROCESSING -> {
-                icon?.setImageResource(R.drawable.robot_talk)  // 波浪嘴：处理中
+                icon.setImageResource(R.drawable.robot_talk)  // 波浪嘴：处理中
             }
             VoiceAssistantService.State.SPEAKING -> {
-                icon?.setImageResource(R.drawable.robot_talk)  // 波浪嘴：说话中
+                icon.setImageResource(R.drawable.robot_talk)  // 波浪嘴：说话中
             }
         }
     }
