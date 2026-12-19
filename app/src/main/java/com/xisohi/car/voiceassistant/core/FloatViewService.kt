@@ -10,7 +10,9 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -18,6 +20,7 @@ import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
+import com.xisohi.car.voiceassistant.MainActivity
 import com.xisohi.car.voiceassistant.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +92,19 @@ class FloatViewService : Service() {
     }
     private val GRAY_ALPHA = 0.5f
 
+    /**
+     * 长按悬浮球 → 打开设置页（设置页不再是桌面入口，这是它的主入口）。
+     * 按下时排队一个 800ms 的延时任务；一旦检测到拖动就取消，所以拖拽不会误触发。
+     * [longPressFired] 用来让随后的 ACTION_UP 不再当成"单击唤醒"。
+     */
+    private val longPressHandler = Handler(Looper.getMainLooper())
+    private var longPressFired = false
+    private val longPressRunnable = Runnable {
+        longPressFired = true
+        openSettingsPage()
+    }
+    private val LONG_PRESS_MS = 800L
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate() {
         super.onCreate()
@@ -143,6 +159,10 @@ class FloatViewService : Service() {
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     isDragging = false
+                    // 按下即排队"长按开设置页"，拖动或抬手都会撤销
+                    longPressFired = false
+                    longPressHandler.removeCallbacks(longPressRunnable)
+                    longPressHandler.postDelayed(longPressRunnable, LONG_PRESS_MS)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -150,6 +170,7 @@ class FloatViewService : Service() {
                     val dy = (event.rawY - initialTouchY).toInt()
                     if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
                         isDragging = true
+                        longPressHandler.removeCallbacks(longPressRunnable)  // 拖动：取消长按
                         layoutParams.x = initialX + dx
                         layoutParams.y = initialY + dy
                         windowManager.updateViewLayout(floatView, layoutParams)
@@ -157,9 +178,15 @@ class FloatViewService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!isDragging) {
+                    longPressHandler.removeCallbacks(longPressRunnable)
+                    // 长按已经开过设置页就不再触发唤醒；普通单击才唤醒
+                    if (!isDragging && !longPressFired) {
                         triggerWake()
                     }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    longPressHandler.removeCallbacks(longPressRunnable)
                     true
                 }
                 else -> false
@@ -193,6 +220,22 @@ class FloatViewService : Service() {
             }
         } catch (e: Exception) {
             android.util.Log.w("FloatView", "唤醒失败: ${e.message}")
+        }
+    }
+
+    /**
+     * 长按悬浮球 → 打开设置页。
+     * 从 Service 启动 Activity 必须带 FLAG_ACTIVITY_NEW_TASK；
+     * 后台启动 Activity 的限制对"已授予悬浮窗权限"的应用放行，本 App 必然有该权限（否则球都出不来）。
+     */
+    private fun openSettingsPage() {
+        try {
+            val intent = Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            android.util.Log.d("FloatView", "长按悬浮球，打开设置页")
+        } catch (e: Exception) {
+            android.util.Log.w("FloatView", "打开设置页失败: ${e.message}")
         }
     }
 
@@ -249,6 +292,7 @@ class FloatViewService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
+        longPressHandler.removeCallbacks(longPressRunnable)
         stateJob?.cancel()
         scope.cancel()
 

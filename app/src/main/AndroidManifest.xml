@@ -110,15 +110,27 @@
         <!-- 用户必须在设置页填写自己的 App ID/API Key/Secret Key -->
         <!-- AipeEventManagerFactory 会动态传入用户填的 Key，不需要 meta-data -->
 
+        <!-- 桌面图标入口：透明无界面，只负责"起服务 → 只剩悬浮球"。
+             条件不齐（模型/悬浮窗/麦克风/通知）时才转进 MainActivity。 -->
         <activity
-            android:name=".MainActivity"
+            android:name=".QuickStartActivity"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 设置页不再是桌面入口。exported 保留 true 是为了兼容车机桌面上
+             可能残留的、直接指向 .MainActivity 的旧图标/快捷方式——点了会进设置页，不至于崩。
+             常规入口：长按悬浮球 800ms，或点常驻通知。 -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask" />
 
         <activity
             android:name=".PlaceManagerActivity"

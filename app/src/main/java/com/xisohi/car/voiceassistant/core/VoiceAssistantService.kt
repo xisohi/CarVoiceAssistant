@@ -3,6 +3,7 @@ package com.xisohi.car.voiceassistant.core
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,7 @@ import android.os.Looper
 import android.os.Handler
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import com.xisohi.car.voiceassistant.MainActivity
 import com.xisohi.car.voiceassistant.R
 import com.xisohi.car.voiceassistant.core.wakeword.WakeWordEngine  // 使用您指定的包
 import com.xisohi.car.voiceassistant.download.ModelManager
@@ -561,10 +563,21 @@ class VoiceAssistantService : Service() {
     }
 
     private fun buildNotification(text: String): Notification {
+        // 点常驻通知进设置页。桌面图标（QuickStartActivity）现在只负责叫出悬浮球，
+        // 所以进设置页的常规入口是"长按悬浮球"和"点这条通知"。
+        val settingsIntent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            0,
+            settingsIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_mic)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
+            .setContentIntent(contentIntent)
             .setOngoing(true)
             .build()
     }
